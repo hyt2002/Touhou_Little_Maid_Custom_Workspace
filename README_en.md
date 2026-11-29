@@ -16,7 +16,7 @@ If you encounter a stuck maid, unexpected area switching or UI problems, please 
 | --- | --- |
 | Minecraft | 1.21.1 |
 | Mod loader | NeoForge, developed and tested with version 21.1.219 |
-| Required mod | [Touhou Little Maid](https://github.com/TartaricAcid/TouhouLittleMaid) 1.5.3 for NeoForge / Minecraft 1.21.1 |
+| Required mod | [Touhou Little Maid](https://github.com/TartaricAcid/TouhouLittleMaid) 1.5.3 or 1.5.4 for NeoForge / Minecraft 1.21.1 |
 | Client-only? | Install on both client and server |
 
 ## Usage

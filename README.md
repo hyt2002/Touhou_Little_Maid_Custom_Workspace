@@ -16,7 +16,7 @@
 | --- | --- |
 | Minecraft | 1.21.1 |
 | 加载器 | NeoForge，开发与验证版本 21.1.219 |
-| 前置模组 | [Touhou Little Maid](https://github.com/TartaricAcid/TouhouLittleMaid) 1.5.3，NeoForge / MC 1.21.1 版本 |
+| 前置模组 | [Touhou Little Maid](https://github.com/TartaricAcid/TouhouLittleMaid) 1.5.3 或 1.5.4，NeoForge / MC 1.21.1 版本 |
 | 是否仅客户端 | 客户端与服务端均安装|
 
 ## 用法

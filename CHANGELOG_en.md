@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1
+
+### What's Changed
+
+- Support Touhou Little Maid 1.5.4 and continue to support 1.5.3.
+
 ## 2.1.0
 
 ### What's Changed
