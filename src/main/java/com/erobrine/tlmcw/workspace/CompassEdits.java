@@ -12,8 +12,8 @@ public final class CompassEdits {
             WorkspacePlan expected,
             UUID area,
             String name,
-            WorkSchedule schedule) {
-        return save(player, slot, expected, area, name, schedule, false);
+            WorkspaceSchedules schedules) {
+        return save(player, slot, expected, area, name, schedules, false);
     }
 
     public static boolean save(
@@ -22,7 +22,7 @@ public final class CompassEdits {
             WorkspacePlan expected,
             UUID area,
             String name,
-            WorkSchedule schedule,
+            WorkspaceSchedules schedules,
             boolean groupName) {
         ItemStack stack = player.getMainHandItem();
         if (player.getInventory().selected != slot
@@ -51,8 +51,10 @@ public final class CompassEdits {
             updated = expected.withName(area, name);
         } else {
             if (CompassEditor.mode(stack) != CompassEditor.SCHEDULE_OPTIONS
-                    || !schedule.validFor(expected)) return false;
-            updated = expected.withSchedule(schedule);
+                    || !schedules.destinationsMatch(
+                            id -> expected.node(id) != null && expected.type(id) == AreaType.WORK))
+                return false;
+            updated = expected.withSchedules(schedules);
         }
         if (!WorkspaceAccess.writePlan(stack, updated)) return false;
         CompassEditor.message(player, "editor_saved");

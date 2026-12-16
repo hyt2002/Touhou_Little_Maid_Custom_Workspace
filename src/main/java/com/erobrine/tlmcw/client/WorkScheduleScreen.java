@@ -13,14 +13,14 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Destination cards with an independently edited departure condition, following the train timetable
- * interaction.
- */
+/** Edits both work tables, with separate controls for each rule's fields. */
 final class WorkScheduleScreen extends PaperScreen {
     private static final int CARD_HEIGHT = 64, CARD_STEP = 72;
     final WorkspacePlan plan;
-    final List<WorkScheduleEntry> entries = new ArrayList<>();
+    private final List<WorkScheduleEntry> rotation = new ArrayList<>();
+    private final List<WorkScheduleEntry> events = new ArrayList<>();
+    List<WorkScheduleEntry> entries;
+    private WorkspaceSchedules.Mode activeMode;
     private final int slot;
     private boolean cyclic, custom;
     private int scroll;
@@ -32,18 +32,35 @@ final class WorkScheduleScreen extends PaperScreen {
         this.plan = plan;
         custom = plan.schedule().custom();
         cyclic = plan.schedule().cyclic();
-        if (custom) entries.addAll(plan.schedule().entries());
+        if (custom) rotation.addAll(plan.schedule().entries());
         else seedDefaults();
+        events.addAll(plan.schedules().events());
+        activeMode = plan.schedules().mode();
+        entries = activeMode == WorkspaceSchedules.Mode.EVENTS ? events : rotation;
     }
 
     private void seedDefaults() {
-        entries.clear();
+        rotation.clear();
         for (UUID area : plan.defaultWorkDestinations())
-            entries.add(new WorkScheduleEntry(area, new DelayCondition(Config.WORK_TICKS.get())));
+            rotation.add(new WorkScheduleEntry(area, new DelayCondition(Config.WORK_TICKS.get())));
+    }
+
+    boolean editingEvents() {
+        return entries == events;
+    }
+
+    private void edit(List<WorkScheduleEntry> table) {
+        entries = table;
+        scroll = 0;
+        rebuildWidgets();
+    }
+
+    private void edited() {
+        if (!editingEvents()) custom = true;
     }
 
     private int viewportTop() {
-        return top + 49;
+        return top + 84;
     }
 
     private int viewportBottom() {
@@ -58,35 +75,58 @@ final class WorkScheduleScreen extends PaperScreen {
     protected void init() {
         super.init();
         scroll = Math.min(scroll, maxScroll());
-        loop =
-                button(
-                        left + 13,
-                        top + panelHeight - 30,
-                        73,
-                        cyclic ? "loop_on" : "loop_off",
-                        () -> {
-                            cyclic = !cyclic;
-                            custom = true;
-                            loop.setMessage(tr(cyclic ? "loop_on" : "loop_off"));
-                        });
+        int tabWidth = (panelWidth - 32) / 2;
+        button(left + 13, top + 33, tabWidth, "schedule_mode_rotation", () -> edit(rotation))
+                        .active =
+                editingEvents();
+        button(left + 19 + tabWidth, top + 33, tabWidth, "schedule_mode_events", () -> edit(events))
+                        .active =
+                !editingEvents();
+        WorkspaceSchedules.Mode editing =
+                editingEvents() ? WorkspaceSchedules.Mode.EVENTS : WorkspaceSchedules.Mode.ROTATION;
         button(
-                left + 92,
-                top + panelHeight - 30,
-                80,
-                "schedule_default",
-                () -> {
-                    custom = false;
-                    cyclic = true;
-                    scroll = 0;
-                    seedDefaults();
-                    rebuildWidgets();
-                });
+                                left + panelWidth - 124,
+                                top + 57,
+                                111,
+                                "schedule_enable_table",
+                                () -> {
+                                    activeMode = editing;
+                                    rebuildWidgets();
+                                })
+                        .active =
+                activeMode != editing;
+        loop = null;
+        if (!editingEvents()) {
+            loop =
+                    button(
+                            left + 13,
+                            top + panelHeight - 30,
+                            73,
+                            cyclic ? "loop_on" : "loop_off",
+                            () -> {
+                                cyclic = !cyclic;
+                                custom = true;
+                                loop.setMessage(tr(cyclic ? "loop_on" : "loop_off"));
+                            });
+            button(
+                    left + 92,
+                    top + panelHeight - 30,
+                    80,
+                    "schedule_default",
+                    () -> {
+                        custom = false;
+                        cyclic = true;
+                        scroll = 0;
+                        seedDefaults();
+                        rebuildWidgets();
+                    });
+        }
         add =
                 button(
                         left + 13,
                         top + panelHeight - 53,
                         panelWidth - 26,
-                        "schedule_add",
+                        editingEvents() ? "schedule_add_event" : "schedule_add",
                         () -> {
                             var work = plan.nodes(AreaType.WORK);
                             UUID node =
@@ -103,8 +143,11 @@ final class WorkScheduleScreen extends PaperScreen {
                                             .orElse(work.getFirst());
                             entries.add(
                                     new WorkScheduleEntry(
-                                            node, new DelayCondition(Config.WORK_TICKS.get())));
-                            custom = true;
+                                            node,
+                                            editingEvents()
+                                                    ? new ClockTimeCondition(8 * 60)
+                                                    : new DelayCondition(Config.WORK_TICKS.get())));
+                            edited();
                             scroll = maxScroll();
                             updateButtons();
                         });
@@ -116,11 +159,16 @@ final class WorkScheduleScreen extends PaperScreen {
                 "save",
                 () -> {
                     WorkSchedule schedule =
-                            custom && !entries.isEmpty()
-                                    ? new WorkSchedule(entries, cyclic)
+                            custom && !rotation.isEmpty()
+                                    ? new WorkSchedule(rotation, cyclic)
                                     : WorkSchedule.EMPTY;
                     PacketDistributor.sendToServer(
-                            new CompassEditPayload(slot, plan, null, "", schedule));
+                            new CompassEditPayload(
+                                    slot,
+                                    plan,
+                                    null,
+                                    "",
+                                    new WorkspaceSchedules(schedule, events, activeMode)));
                     onClose();
                 });
         updateButtons();
@@ -129,33 +177,39 @@ final class WorkScheduleScreen extends PaperScreen {
     private void updateButtons() {
         add.active =
                 !plan.nodes(AreaType.WORK).isEmpty() && entries.size() < WorkSchedule.MAX_ENTRIES;
-        loop.active = !entries.isEmpty();
+        if (loop != null) loop.active = !rotation.isEmpty();
     }
 
     void changeDestination(int index, UUID area) {
         entries.set(index, entries.get(index).withDestination(area));
-        custom = true;
+        edited();
     }
 
     void changeCondition(int index, DepartureCondition condition) {
         entries.set(index, entries.get(index).withCondition(condition));
-        custom = true;
+        edited();
     }
 
     @Override
     protected void renderContents(GuiGraphics g, int mx, int my, float partialTick) {
         g.drawString(
                 font,
-                tr(custom ? "schedule_custom_status" : "schedule_default_status"),
+                tr(
+                        activeMode == WorkspaceSchedules.Mode.EVENTS
+                                ? "schedule_active_events"
+                                : "schedule_active_rotation"),
                 left + 13,
-                top + 35,
+                top + 63,
                 MUTED,
                 false);
         int x = left + 15, cardWidth = panelWidth - 45;
         Component hover = null;
         g.enableScissor(left + 10, viewportTop(), left + panelWidth - 9, viewportBottom());
         if (entries.isEmpty()) {
-            var lines = font.split(tr("schedule_empty"), panelWidth - 40);
+            var lines =
+                    font.split(
+                            tr(editingEvents() ? "schedule_events_empty" : "schedule_empty"),
+                            panelWidth - 40);
             for (int i = 0; i < lines.size(); i++)
                 g.drawString(
                         font, lines.get(i), left + 20, viewportTop() + 15 + 11 * i, MUTED, false);
@@ -165,37 +219,49 @@ final class WorkScheduleScreen extends PaperScreen {
             if (y + CARD_HEIGHT < viewportTop() || y > viewportBottom()) continue;
             WorkScheduleEntry entry = entries.get(i);
             frame(g, x, y, cardWidth, CARD_HEIGHT, 0xFFD0BA8E);
-            g.fill(x + 3, y + 3, x + cardWidth - 3, y + 25, 0xFFF1E1BD);
+            if (!editingEvents()) g.fill(x + 3, y + 3, x + cardWidth - 3, y + 25, 0xFFF1E1BD);
             g.fill(x + 8, y + 5, x + 10, y + CARD_HEIGHT + 9, 0xFFAB8A50);
             g.drawString(font, Integer.toString(i + 1), x + 14, y + 9, MUTED, false);
-            String target =
-                    font.plainSubstrByWidth(
-                            AreaLabels.name(plan, entry.destination()).getString(), cardWidth - 74);
-            g.drawString(font, target, x + 34, y + 9, INK, false);
             g.drawString(font, "×", x + cardWidth - 14, y + 7, INK, false);
             g.drawString(font, "+", x + cardWidth - 14, y + 48, INK, false);
-            boolean conditionHover =
-                    inside(mx, my, x + 30, y + 31, cardWidth - 55, 22)
-                            && my >= viewportTop()
-                            && my < viewportBottom();
-            frame(g, x + 30, y + 31, cardWidth - 55, 22, conditionHover ? 0xFFF4EACF : 0xFFE0CFAC);
-            if (entry.condition() instanceof DelayCondition delay) {
-                g.drawString(font, tr("delay_summary", delay.ticks()), x + 38, y + 38, INK, false);
-            } else if (entry.condition() instanceof WirelessRedstoneCondition wireless) {
-                g.drawString(
-                        font,
-                        font.plainSubstrByWidth(
-                                tr(wireless.powered()
-                                                ? "wireless_summary_on"
-                                                : "wireless_summary_off")
-                                        .getString(),
-                                cardWidth - 110),
+            boolean visibleHover = my >= viewportTop() && my < viewportBottom();
+            if (editingEvents()) {
+                renderTrigger(
+                        g,
+                        entry.condition(),
+                        x,
+                        y + 5,
+                        cardWidth,
+                        visibleHover && inside(mx, my, x + 30, y + 5, cardWidth - 55, 22));
+                frame(
+                        g,
+                        x + 30,
+                        y + 33,
+                        cardWidth - 55,
+                        22,
+                        visibleHover && inside(mx, my, x + 30, y + 33, cardWidth - 55, 22)
+                                ? 0xFFF4EACF
+                                : 0xFFE0CFAC);
+                drawField(
+                        g,
+                        tr("event_action_summary", workAction(entry)),
                         x + 38,
-                        y + 38,
-                        INK,
-                        false);
-                g.renderItem(wireless.first().stack(), x + cardWidth - 63, y + 34);
-                g.renderItem(wireless.second().stack(), x + cardWidth - 45, y + 34);
+                        y + 40,
+                        cardWidth - 71);
+            } else {
+                drawField(
+                        g,
+                        AreaLabels.name(plan, entry.destination()),
+                        x + 34,
+                        y + 9,
+                        cardWidth - 74);
+                renderTrigger(
+                        g,
+                        entry.condition(),
+                        x,
+                        y + 31,
+                        cardWidth,
+                        visibleHover && inside(mx, my, x + 30, y + 31, cardWidth - 55, 22));
             }
             g.drawString(font, "↓", x + 13, y + 38, 0xFF866633, false);
             if (i > 0) g.drawString(font, "▲", x + cardWidth + 5, y + 16, INK, false);
@@ -207,9 +273,14 @@ final class WorkScheduleScreen extends PaperScreen {
                 if (mx >= x + cardWidth) hover = tr("schedule_reorder");
                 else if (mx >= x + cardWidth - 20)
                     hover = tr(my < y + 25 ? "schedule_remove" : "schedule_duplicate");
+                else if (editingEvents())
+                    hover =
+                            my < y + 29
+                                    ? tr("event_edit_hint")
+                                    : tr("event_action_edit_hint", workAction(entry));
                 else
                     hover =
-                            conditionHover
+                            my >= y + 27
                                     ? tr("condition_edit_hint")
                                     : AreaLabels.full(plan, entry.destination());
             }
@@ -230,6 +301,49 @@ final class WorkScheduleScreen extends PaperScreen {
         if (hover != null) g.renderTooltip(font, hover, mx, my);
     }
 
+    private Component workAction(WorkScheduleEntry entry) {
+        return tr("event_action_work_target", AreaLabels.name(plan, entry.destination()));
+    }
+
+    private void renderTrigger(
+            GuiGraphics g,
+            DepartureCondition condition,
+            int x,
+            int y,
+            int cardWidth,
+            boolean hovered) {
+        frame(g, x + 30, y, cardWidth - 55, 22, hovered ? 0xFFF4EACF : 0xFFE0CFAC);
+        Component summary =
+                switch (condition) {
+                    case DelayCondition delay -> tr("delay_summary", delay.ticks());
+                    case ClockTimeCondition clock ->
+                            tr(
+                                    editingEvents() ? "event_clock_summary" : "clock_summary",
+                                    clock.displayTime());
+                    case WirelessRedstoneCondition wireless ->
+                            tr(
+                                    editingEvents()
+                                            ? (wireless.powered()
+                                                    ? "event_wireless_summary_on"
+                                                    : "event_wireless_summary_off")
+                                            : (wireless.powered()
+                                                    ? "wireless_summary_on"
+                                                    : "wireless_summary_off"));
+                };
+        if (editingEvents()) summary = tr("event_trigger_summary", summary);
+        if (condition instanceof WirelessRedstoneCondition wireless) {
+            drawField(g, summary, x + 38, y + 7, cardWidth - 105);
+            g.renderItem(wireless.first().stack(), x + cardWidth - 63, y + 3);
+            g.renderItem(wireless.second().stack(), x + cardWidth - 45, y + 3);
+        } else {
+            drawField(g, summary, x + 38, y + 7, cardWidth - 71);
+        }
+    }
+
+    private void drawField(GuiGraphics g, Component text, int x, int y, int width) {
+        g.drawString(font, font.plainSubstrByWidth(text.getString(), width), x, y, INK, false);
+    }
+
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (my >= viewportTop() && my < viewportBottom()) {
@@ -243,18 +357,18 @@ final class WorkScheduleScreen extends PaperScreen {
                         int other = my < y + 30 ? index - 1 : index + 1;
                         if (other >= 0 && other < entries.size()) {
                             Collections.swap(entries, index, other);
-                            custom = true;
+                            edited();
                         }
                     } else if (mx >= x + w - 20 && my < y + 25) {
                         entries.remove(index);
-                        custom = true;
+                        edited();
                         scroll = Math.min(scroll, maxScroll());
                     } else if (mx >= x + w - 20) {
                         if (entries.size() < WorkSchedule.MAX_ENTRIES) {
                             entries.add(index + 1, entries.get(index).duplicate());
-                            custom = true;
+                            edited();
                         }
-                    } else if (my >= y + 27)
+                    } else if (editingEvents() ? my < y + 29 : my >= y + 27)
                         minecraft.setScreen(
                                 new DepartureConditionScreen(
                                         this, index, entries.get(index).condition()));

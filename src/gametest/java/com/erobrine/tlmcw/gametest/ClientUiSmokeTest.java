@@ -202,7 +202,7 @@ public final class ClientUiSmokeTest {
                                     plan);
                     mc.setScreen(parent);
                 }
-                case 1 -> parent.mouseClicked(left + 65, top + 49 + 38, 0);
+                case 1 -> parent.mouseClicked(left + 65, top + 84 + 38, 0);
                 case 2 -> {
                     EditBox duration =
                             event.getScreen().children().stream()
@@ -216,7 +216,7 @@ public final class ClientUiSmokeTest {
                     if (!(entry.condition() instanceof DelayCondition delay)
                             || delay.ticks() != 600)
                         throw new AssertionError("Condition GUI failed to update the entry");
-                    parent.mouseClicked(left + 65, top + 49 + 10, 0);
+                    parent.mouseClicked(left + 65, top + 84 + 10, 0);
                 }
                 case 3 -> {
                     event.getScreen().mouseClicked(left + 35, top + 82 + 10, 0);
@@ -228,9 +228,73 @@ public final class ClientUiSmokeTest {
                     mc.resizeDisplay();
                 }
                 case 4 -> {
-                    parent.mouseScrolled(left + 60, top + 90, 0, -7);
+                    parent.mouseClicked(left + panelWidth - 45, top + 43, 0);
+                    parent.mouseClicked(left + 85, top + panelHeight - 43, 0);
                 }
-                case 5 -> {
+                case 5 -> parent.mouseClicked(left + 65, top + 99, 0);
+                case 6 -> {
+                    var time =
+                            event.getScreen().children().stream()
+                                    .filter(EditBox.class::isInstance)
+                                    .map(EditBox.class::cast)
+                                    .findFirst()
+                                    .orElseThrow();
+                    time.setValue("14:00");
+                    event.getScreen().keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+                    var entry = (WorkScheduleEntry) ((List<?>) field(parent, "entries")).getFirst();
+                    if (!entry.condition().equals(new ClockTimeCondition(14 * 60)))
+                        throw new AssertionError("The clock editor failed to save the event time");
+                }
+                case 7 -> parent.mouseClicked(left + 65, top + 124, 0);
+                case 8 -> {
+                    if (!event.getScreen().getTitle().getString().equals("动作编辑器"))
+                        throw new AssertionError("The action row did not open the action editor");
+                    event.getScreen().mouseClicked(left + 35, top + 105 + 23 + 10, 0);
+                    event.getScreen().keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+                    var entry = (WorkScheduleEntry) ((List<?>) field(parent, "entries")).getFirst();
+                    if (!entry.destination().equals(n(1))
+                            || !entry.condition().equals(new ClockTimeCondition(14 * 60)))
+                        throw new AssertionError("Editing the action changed or lost the event");
+                }
+                case 9 -> {
+                    parent.mouseClicked(left + panelWidth - 80, top + 67, 0);
+                    parent.mouseClicked(left + 45, top + 43, 0);
+                    var entry = (WorkScheduleEntry) ((List<?>) field(parent, "entries")).getFirst();
+                    if (!entry.condition().equals(new DelayCondition(600)))
+                        throw new AssertionError("Editing the event table discarded the rotation");
+                    if (field(parent, "activeMode") != WorkspaceSchedules.Mode.EVENTS)
+                        throw new AssertionError("Viewing rotation changed the active table");
+                    parent.mouseClicked(left + panelWidth - 45, top + 43, 0);
+                    entry = (WorkScheduleEntry) ((List<?>) field(parent, "entries")).getFirst();
+                    if (!entry.condition().equals(new ClockTimeCondition(14 * 60))
+                            || !entry.destination().equals(n(1)))
+                        throw new AssertionError("Viewing rotation discarded the event or action");
+                    parent.mouseClicked(left + 65, top + 99, 0);
+                }
+                case 10 -> event.getScreen().mouseClicked(left + 50, top + 80, 0);
+                case 11 -> {
+                    var signalButton =
+                            event.getScreen().children().stream()
+                                    .filter(AbstractWidget.class::isInstance)
+                                    .map(AbstractWidget.class::cast)
+                                    .filter(widget -> widget.getY() == top + 99)
+                                    .findFirst()
+                                    .orElseThrow();
+                    if (!signalButton.getMessage().getString().equals("频率受电"))
+                        throw new AssertionError("The powered event used a departure label");
+                    event.getScreen().mouseClicked(left + 50, top + 109, 0);
+                    signalButton =
+                            event.getScreen().children().stream()
+                                    .filter(AbstractWidget.class::isInstance)
+                                    .map(AbstractWidget.class::cast)
+                                    .filter(widget -> widget.getY() == top + 99)
+                                    .findFirst()
+                                    .orElseThrow();
+                    if (!signalButton.getMessage().getString().equals("频率未受电"))
+                        throw new AssertionError("The unpowered event used a departure label");
+                    event.getScreen().onClose();
+                }
+                case 12 -> {
                     finished = true;
                     System.out.println("TLMCW_UI_SMOKE_PASSED");
                     restore(mc);

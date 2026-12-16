@@ -1,8 +1,8 @@
 package com.erobrine.tlmcw.client;
 
 import com.erobrine.tlmcw.network.CompassEditPayload;
-import com.erobrine.tlmcw.workspace.WorkSchedule;
 import com.erobrine.tlmcw.workspace.WorkspacePlan;
+import com.erobrine.tlmcw.workspace.WorkspaceSchedules;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -52,7 +52,7 @@ final class RenameAreaScreen extends PaperScreen {
                         plan,
                         area,
                         WorkspacePlan.cleanName(name.getValue()),
-                        WorkSchedule.EMPTY,
+                        WorkspaceSchedules.EMPTY,
                         area == null));
         onClose();
     }

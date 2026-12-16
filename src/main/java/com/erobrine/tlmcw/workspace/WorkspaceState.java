@@ -132,11 +132,14 @@ public record WorkspaceState(
                 && (plan.node(workDestination) == null
                         || plan.type(workDestination) != AreaType.WORK))
             throw new IllegalArgumentException("Missing work destination");
-        if (plan.schedule().custom() && entryId == null
+        boolean events = plan.schedules().eventDriven();
+        if (!events && plan.schedule().custom() && entryId == null
                 || !plan.nodes(AreaType.WORK).isEmpty() && workDestination == null)
             throw new IllegalArgumentException("Missing work runtime reference");
         if (!suspended && !plan.areaIds().isEmpty() && destinationId == null)
             throw new IllegalArgumentException("Missing active destination");
+        if (events && (entryId != null || workTicks != 0 || scheduleFinished))
+            throw new IllegalArgumentException("Invalid runtime for selected schedule");
         if (entryId != null
                 && (plan.schedule().entry(entryId) == null
                         || !plan.schedule().entry(entryId).destination().equals(workDestination)))
@@ -200,7 +203,10 @@ public record WorkspaceState(
 
     public static WorkspaceState initial(WorkspacePlan p) {
         var work = p.nodes(AreaType.WORK);
-        UUID entry = p.schedule().custom() ? p.schedule().entries().getFirst().id() : null;
+        UUID entry =
+                !p.schedules().eventDriven() && p.schedule().custom()
+                        ? p.schedule().entries().getFirst().id()
+                        : null;
         UUID dest =
                 entry != null
                         ? p.schedule().entry(entry).destination()
@@ -313,7 +319,25 @@ public record WorkspaceState(
                 false);
     }
 
+    WorkspaceState withEventDestination(UUID work) {
+        if (Objects.equals(workDestination, work)) return this;
+        return new WorkspaceState(
+                plan,
+                destinationId,
+                workTicks,
+                travelling,
+                remainingRoute,
+                scheduleType,
+                work,
+                entryId,
+                scheduleFinished,
+                suspended,
+                waitingDimension,
+                null);
+    }
+
     public boolean hasNextWorkDestination() {
+        if (plan.schedules().eventDriven()) return false;
         if (!plan.schedule().custom()) return plan.defaultWorkDestinations().size() > 1;
         int position = plan.schedule().position(entryId);
         return !scheduleFinished
@@ -322,6 +346,7 @@ public record WorkspaceState(
     }
 
     public WorkspaceState next() {
+        if (plan.schedules().eventDriven()) return this;
         var work = plan.defaultWorkDestinations();
         if (work.isEmpty()) return this;
         UUID next, entry = null;
@@ -361,8 +386,11 @@ public record WorkspaceState(
     }
 
     public WorkspaceState countWork(long interval) {
-        if (travelling || suspended || scheduleType != AreaType.WORK || scheduleFinished)
-            return this;
+        if (plan.schedules().eventDriven()
+                || travelling
+                || suspended
+                || scheduleType != AreaType.WORK
+                || scheduleFinished) return this;
         if (plan.schedule().custom()) {
             if (!(plan.schedule().entry(entryId).condition() instanceof DelayCondition delay))
                 return this;
@@ -388,8 +416,11 @@ public record WorkspaceState(
     }
 
     public WorkspaceState completeCondition() {
-        if (travelling || suspended || scheduleType != AreaType.WORK || scheduleFinished)
-            return this;
+        if (plan.schedules().eventDriven()
+                || travelling
+                || suspended
+                || scheduleType != AreaType.WORK
+                || scheduleFinished) return this;
         if (hasNextWorkDestination()) return next();
         if (!plan.schedule().custom() || plan.schedule().cyclic()) return this;
         return new WorkspaceState(

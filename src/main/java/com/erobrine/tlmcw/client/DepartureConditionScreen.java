@@ -10,25 +10,42 @@ import net.minecraft.client.gui.components.Tooltip;
 
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Edits one departure condition. Changes remain local until both editors are confirmed. */
 final class DepartureConditionScreen extends PaperScreen {
     private final WorkScheduleScreen parent;
     private final int entry;
-    private boolean wireless;
+
+    private enum Kind {
+        DELAY,
+        WIRELESS,
+        CLOCK
+    }
+
+    private Kind kind;
     private WirelessRedstoneCondition signal;
     private String draft;
+    private String clockDraft;
     private EditBox ticks;
     private PaperButton confirm;
 
     DepartureConditionScreen(WorkScheduleScreen parent, int entry, DepartureCondition condition) {
-        super(tr("condition_editor"));
+        super(tr(parent.editingEvents() ? "event_editor" : "condition_editor"));
         this.parent = parent;
         this.entry = entry;
-        wireless = condition instanceof WirelessRedstoneCondition;
+        kind =
+                switch (condition) {
+                    case DelayCondition ignored -> Kind.DELAY;
+                    case ClockTimeCondition ignored -> Kind.CLOCK;
+                    case WirelessRedstoneCondition ignored -> Kind.WIRELESS;
+                };
         signal =
-                wireless
-                        ? (WirelessRedstoneCondition) condition
+                condition instanceof WirelessRedstoneCondition wireless
+                        ? wireless
                         : WirelessRedstoneCondition.empty();
+        clockDraft = condition instanceof ClockTimeCondition clock ? clock.displayTime() : "08:00";
         draft =
                 Integer.toString(
                         condition instanceof DelayCondition delay
@@ -40,25 +57,38 @@ final class DepartureConditionScreen extends PaperScreen {
     protected void init() {
         super.init();
         ticks = null;
+        List<Kind> kinds = new ArrayList<>();
+        if (!parent.editingEvents()) kinds.add(Kind.DELAY);
+        if (CreateRedstoneCompat.available()) kinds.add(Kind.WIRELESS);
+        kinds.add(Kind.CLOCK);
         var type =
                 button(
                         left + 22,
                         top + 70,
                         panelWidth - 44,
-                        wireless ? "condition_wireless" : "condition_delay",
+                        switch (kind) {
+                            case DELAY -> "condition_delay";
+                            case WIRELESS -> "condition_wireless";
+                            case CLOCK ->
+                                    parent.editingEvents() ? "event_clock" : "condition_clock";
+                        },
                         () -> {
-                            wireless = !wireless;
+                            kind = kinds.get((kinds.indexOf(kind) + 1) % kinds.size());
                             rebuildWidgets();
                         });
-        type.active = wireless || CreateRedstoneCompat.available();
+        type.active = kinds.size() > 1 || !kinds.contains(kind);
         type.setTooltip(
                 Tooltip.create(tr(type.active ? "condition_switch_type" : "create_required")));
-        if (wireless) {
+        if (kind == Kind.WIRELESS) {
             button(
                     left + 22,
                     top + 99,
                     panelWidth - 44,
-                    signal.powered() ? "wireless_powered" : "wireless_unpowered",
+                    parent.editingEvents()
+                            ? (signal.powered()
+                                    ? "event_wireless_powered"
+                                    : "event_wireless_unpowered")
+                            : (signal.powered() ? "wireless_powered" : "wireless_unpowered"),
                     () -> {
                         signal =
                                 new WirelessRedstoneCondition(
@@ -71,6 +101,24 @@ final class DepartureConditionScreen extends PaperScreen {
                     panelWidth - 44,
                     "frequency_choose",
                     () -> openFrequencies(0));
+        } else if (kind == Kind.CLOCK) {
+            ticks =
+                    addRenderableWidget(
+                            new EditBox(
+                                    font,
+                                    left + 22,
+                                    top + 116,
+                                    panelWidth - 44,
+                                    20,
+                                    tr("clock_time")));
+            ticks.setMaxLength(5);
+            ticks.setFilter(value -> value.matches("[0-9:]*"));
+            ticks.setValue(clockDraft);
+            ticks.setResponder(
+                    value -> {
+                        clockDraft = value;
+                        if (confirm != null) confirm.active = valid();
+                    });
         } else {
             ticks =
                     addRenderableWidget(
@@ -98,7 +146,7 @@ final class DepartureConditionScreen extends PaperScreen {
                         left + panelWidth - 44,
                         top + panelHeight - 30,
                         "✔",
-                        "save_condition",
+                        parent.editingEvents() ? "event_save" : "save_condition",
                         this::save);
         confirm.active = valid();
         if (ticks != null) setInitialFocus(ticks);
@@ -120,8 +168,20 @@ final class DepartureConditionScreen extends PaperScreen {
         }
     }
 
+    private int clockMinute() {
+        if (!clockDraft.matches("[0-9]{1,2}:[0-9]{2}")) return -1;
+        int colon = clockDraft.indexOf(':');
+        int hour = Integer.parseInt(clockDraft.substring(0, colon));
+        int minute = Integer.parseInt(clockDraft.substring(colon + 1));
+        return hour < 24 && minute < 60 ? hour * 60 + minute : -1;
+    }
+
     private boolean valid() {
-        return wireless || value() >= 0 && value() <= DelayCondition.MAX_TICKS;
+        return switch (kind) {
+            case WIRELESS -> true;
+            case CLOCK -> clockMinute() >= 0;
+            case DELAY -> value() >= 0 && value() <= DelayCondition.MAX_TICKS;
+        };
     }
 
     private void step(int direction) {
@@ -131,7 +191,13 @@ final class DepartureConditionScreen extends PaperScreen {
 
     private void save() {
         if (!valid()) return;
-        parent.changeCondition(entry, wireless ? signal : new DelayCondition(value()));
+        parent.changeCondition(
+                entry,
+                switch (kind) {
+                    case WIRELESS -> signal;
+                    case CLOCK -> new ClockTimeCondition(clockMinute());
+                    case DELAY -> new DelayCondition(value());
+                });
         onClose();
     }
 
@@ -152,8 +218,14 @@ final class DepartureConditionScreen extends PaperScreen {
                 top + 43,
                 INK,
                 false);
-        g.drawString(font, tr("condition_type"), left + 22, top + 58, MUTED, false);
-        if (wireless) {
+        g.drawString(
+                font,
+                tr(parent.editingEvents() ? "event_type" : "condition_type"),
+                left + 22,
+                top + 58,
+                MUTED,
+                false);
+        if (kind == Kind.WIRELESS) {
             for (int i = 0; i < 2; i++) {
                 int x = left + 22 + i * (panelWidth - 44) / 2;
                 var mark = i == 0 ? signal.first() : signal.second();
@@ -170,7 +242,13 @@ final class DepartureConditionScreen extends PaperScreen {
             boolean available = CreateRedstoneCompat.available();
             var lines =
                     font.split(
-                            tr(available ? "wireless_note" : "create_required"), panelWidth - 44);
+                            tr(
+                                    available
+                                            ? (parent.editingEvents()
+                                                    ? "event_wireless_note"
+                                                    : "wireless_note")
+                                            : "create_required"),
+                            panelWidth - 44);
             for (int i = 0; i < Math.min(2, lines.size()); i++)
                 g.drawString(
                         font,
@@ -179,6 +257,15 @@ final class DepartureConditionScreen extends PaperScreen {
                         top + 176 + i * 10,
                         available ? MUTED : 0xFFAD4030,
                         false);
+        } else if (kind == Kind.CLOCK) {
+            g.drawString(font, tr("clock_time"), left + 22, top + 103, MUTED, false);
+            g.drawString(
+                    font,
+                    tr(valid() ? "clock_note" : "clock_invalid"),
+                    left + 22,
+                    top + 148,
+                    valid() ? MUTED : 0xFFAD4030,
+                    false);
         } else {
             g.drawString(font, tr("delay_duration"), left + 22, top + 103, MUTED, false);
             g.drawString(font, tr("ticks_unit"), left + panelWidth - 64, top + 122, INK, false);
@@ -201,7 +288,7 @@ final class DepartureConditionScreen extends PaperScreen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
-        if (wireless && button == 0)
+        if (kind == Kind.WIRELESS && button == 0)
             for (int i = 0; i < 2; i++)
                 if (inside(mx, my, left + 22 + i * (panelWidth - 44) / 2, top + 127, 20, 20)) {
                     openFrequencies(i);
@@ -212,7 +299,7 @@ final class DepartureConditionScreen extends PaperScreen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
-        if (!wireless
+        if (kind == Kind.DELAY
                 && inside(mx, my, left + 22, top + 112, panelWidth - 44, 29)
                 && vertical != 0) {
             step(vertical > 0 ? 1 : -1);

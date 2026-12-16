@@ -53,6 +53,71 @@ class WorkspaceDataVersionsTest {
     }
 
     @Test
+    void v3RotationAndRuntimeMigrateWithoutChangingIdentitiesOrProgress() {
+        var state = loadState(legacyState(1));
+        var raw =
+                WorkspaceState.CODEC
+                        .encodeStart(JsonOps.INSTANCE, state)
+                        .getOrThrow()
+                        .getAsJsonObject();
+        raw.addProperty("data_version", 3);
+        var plan = raw.getAsJsonObject("plan");
+        plan.addProperty("data_version", 3);
+        plan.add("work_schedule", plan.remove("schedules").getAsJsonObject().get("rotation"));
+        assertEquals(state, loadState(raw));
+        assertEquals(WorkspaceSchedules.Mode.ROTATION, loadState(raw).plan().schedules().mode());
+        assertTrue(loadState(raw).plan().schedules().events().isEmpty());
+    }
+
+    @Test
+    void clockUsesTlmTimeAndBothTablesRoundTrip() {
+        var plan = loadPlan(legacyPlan(1));
+        UUID first = plan.nodes(AreaType.WORK).getFirst();
+        UUID second = plan.nodes(AreaType.WORK).getLast();
+        var clock = new ClockTimeCondition(8 * 60 + 1);
+        assertEquals("08:01", clock.displayTime());
+        assertEquals(2017L, clock.latestOccurrence(2017));
+        assertEquals(-21983L, clock.latestOccurrence(2016));
+        assertEquals(18000L, new ClockTimeCondition(0).latestOccurrence(18500));
+
+        var rotation =
+                new WorkSchedule(
+                        List.of(
+                                new WorkScheduleEntry(first, clock),
+                                new WorkScheduleEntry(second, new DelayCondition(10))),
+                        true);
+        var schedules =
+                new WorkspaceSchedules(
+                        rotation,
+                        List.of(new WorkScheduleEntry(second, clock)),
+                        WorkspaceSchedules.Mode.ROTATION);
+        plan = plan.withSchedules(schedules);
+        var state = WorkspaceState.initial(plan).withTravel(false);
+        assertEquals(first, state.workDestination());
+        var roundTrip =
+                WorkspaceState.CODEC
+                        .parse(
+                                NbtOps.INSTANCE,
+                                WorkspaceState.CODEC
+                                        .encodeStart(NbtOps.INSTANCE, state)
+                                        .getOrThrow())
+                        .getOrThrow();
+        assertEquals(state, roundTrip);
+        assertEquals(schedules, roundTrip.plan().schedules());
+
+        var changed = plan.withType(second, AreaType.IDLE);
+        assertEquals(1, changed.schedule().entries().size());
+        assertTrue(changed.schedules().events().isEmpty());
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new WorkspaceSchedules(
+                                rotation,
+                                List.of(new WorkScheduleEntry(first, new DelayCondition(5))),
+                                WorkspaceSchedules.Mode.EVENTS));
+    }
+
+    @Test
     void unversionedAndV1PlansGetIdenticalDeterministicIdentities() {
         var a = loadPlan(legacyPlan(-1));
         var b = loadPlan(legacyPlan(1));

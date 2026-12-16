@@ -248,7 +248,7 @@ public final class ClientWirelessConditionTest {
                             + " "
                             + current.getClass().getSimpleName());
             switch (phase++) {
-                case 0 -> current.mouseClicked(left + 80, top + 87, 0);
+                case 0 -> current.mouseClicked(left + 80, top + 122, 0);
                 case 1 -> current.mouseClicked(left + 50, top + 80, 0);
                 case 2 -> current.mouseClicked(left + 60, top + 161, 0);
                 case 3 -> pickBoth(current, left, top, width);
@@ -278,7 +278,7 @@ public final class ClientWirelessConditionTest {
                     checkInventory(mc);
                 }
                 case 6 -> {
-                    current.mouseClicked(left + 80, top + 87, 0);
+                    current.mouseClicked(left + 80, top + 122, 0);
                     int editorLeft = (int) field(mc.screen, "left"),
                             editorTop = (int) field(mc.screen, "top");
                     mc.screen.mouseClicked(editorLeft + 50, editorTop + 109, 0);
@@ -295,7 +295,7 @@ public final class ClientWirelessConditionTest {
                     mc.getLanguageManager().setSelected("en_us");
                     mc.reloadResourcePacks();
                 }
-                case 8 -> current.mouseClicked(left + 80, top + 87, 0);
+                case 8 -> current.mouseClicked(left + 80, top + 122, 0);
                 case 9 -> current.mouseClicked(left + 60, top + 161, 0);
                 case 10 -> {
                     checkInventory(mc);

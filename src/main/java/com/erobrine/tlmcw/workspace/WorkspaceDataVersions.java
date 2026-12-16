@@ -8,7 +8,7 @@ import java.util.function.Function;
 /** Every persistence/network decoder migrates raw data before decoding the current schema. */
 public final class WorkspaceDataVersions {
     public static final String FIELD = "data_version";
-    public static final int PLAN_VERSION = 3, MAID_STATE_VERSION = 3;
+    public static final int PLAN_VERSION = 4, MAID_STATE_VERSION = 4;
 
     private enum Format {
         PLAN(PLAN_VERSION),
@@ -108,6 +108,11 @@ public final class WorkspaceDataVersions {
                                                                                 .state(updated);
                                                         // V2 nodes decode with no group by default.
                                                         case 2 -> updated;
+                                                        // V3 had only the rotation schedule.
+                                                        case 3 ->
+                                                                format == Format.PLAN
+                                                                        ? migrateSchedules(updated)
+                                                                        : updated;
                                                         default ->
                                                                 throw new IllegalStateException(
                                                                         "Missing migration step");
@@ -118,6 +123,18 @@ public final class WorkspaceDataVersions {
                                         return DataResult.success(updated);
                                     });
                         });
+    }
+
+    private static <O> Dynamic<O> migrateSchedules(Dynamic<O> plan) {
+        return plan.get("work_schedule")
+                .result()
+                .map(
+                        rotation ->
+                                plan.remove("work_schedule")
+                                        .set(
+                                                "schedules",
+                                                plan.emptyMap().set("rotation", rotation)))
+                .orElse(plan);
     }
 
     /**

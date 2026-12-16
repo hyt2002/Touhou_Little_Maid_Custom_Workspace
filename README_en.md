@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [Changelog](CHANGELOG_en.md)
 
-Adds **Kappa's Smart Compass** to **Touhou Little Maid**, giving each maid her own cuboid work, rest and sleep areas. You can use waypoints to guide her around obstacles, or use a schedule to send her to different work areas in sequence, rotating after a specified number of working game ticks.
+Adds **Kappa's Smart Compass** to **Touhou Little Maid**, giving each maid her own cuboid work, rest and sleep areas. You can use waypoints to guide her around obstacles, or use a schedule to rotate through work areas or send her to different areas at specific in-game times.
 
 ## Development Stage
 
@@ -35,7 +35,7 @@ Hold it in your main hand. Hold the tool-menu key (default **Left Alt**), scroll
 | Mark areas | Click an existing cuboid to cycle work → rest → sleep |
 | Rename areas | Click a cuboid to open its name editor; its name and type appear above the box |
 | Group Work Areas | Set a group name outside a work area, then mark each member box |
-| Schedule options | Click to open the work schedule and edit destinations and delay conditions |
+| Schedule options | Click to open the work schedule and edit the rotation and event tables |
 | Apply to maid | Click your own maid to apply the settings |
 
 Reading replaces the draft's areas, names, routes and schedule. Reading and subsequent edits leave the maid unchanged; reapply to update her settings. If she has no addon configuration, the existing draft is retained.
@@ -71,16 +71,21 @@ A group takes one entry in the default rotation, and tasks can search for target
 
 ### Work Schedules
 
-“Schedule options” uses destination cards and separate condition editors, inspired by Create's train schedules. Click the condition type to switch between:
+“Schedule options” uses destination cards and separate condition editors, inspired by Create's train schedules. The rotation table supports these conditions.
 
 - **Delay x game ticks**: count working ticks after arrival, then proceed to the next destination.
+- **Wait for time of day**. After the maid arrives and starts work, wait for the next crossing of a time on TLM's 24-hour clock.
 - **Wireless redstone (optional Create 6.0.x integration)**: choose two frequency marks and a powered/unpowered state, then proceed when that state matches. Select “Mark Frequencies” to open the inventory, select a frequency slot, then click an inventory item to copy its mark without consuming the item. Frequencies match by item type and dyed color, following Create.
 
 Wireless redstone uses the train timetable's global query, with no range check and support for signals from other dimensions. Transmitters must be loaded. It checks the current signal level and does not remember pulses during travel or rest. Without Create, or if a frequency item is missing, the condition keeps waiting and its saved configuration is preserved.
 
 You can choose work areas, adjust delays, reorder, duplicate or remove entries, and run cyclically or once. With looping disabled, the maid finishes the last entry, stays in that work area and continues her original task. By default, standalone work areas and groups rotate in added order after **2400 working game ticks** each.
 
-Travel, rest, sleep and inability to work pause progress. After confirming the editor to save the compass draft, reapply it to the maid.
+Travel, rest, sleep and inability to work pause rotation conditions.
+
+In the event table, assign a work area to a time or to a wireless redstone state change. For example, add `08:00 → Field` and `14:00 → Orchard` to switch destinations at those times. Events can update the next work destination during travel or rest. The maid still follows her TLM rest and sleep schedule. Events that occur while the maid isn't ticking aren't replayed.
+
+Select “Use This Table” in the schedule editor, save the compass draft and apply it to the maid. The compass and maid both retain both tables.
 
 ### Deleting and Clearing
 
@@ -94,7 +99,7 @@ Travel, rest, sleep and inability to work pause progress. After confirming the e
 - Maids still use TLM's original pathfinding.
 - The addon changes areas and candidate target searches. Individual tasks and their area effects are still controlled by TLM or the corresponding task mod.
 - Each area and waypoint has its own UUID and dimension. Searches do not actively load or generate chunks.
-- Compass and maid data migrate to V3 before use, converting areas, routes, schedules and runtime progress together. Unknown future versions or invalid data are preserved and disabled instead of overwritten.
+- Compass and maid data migrate to V4 before use, converting areas, routes, schedules and runtime progress together. Unknown future versions or invalid data are preserved and disabled instead of overwritten.
 
 ## Configuration
 

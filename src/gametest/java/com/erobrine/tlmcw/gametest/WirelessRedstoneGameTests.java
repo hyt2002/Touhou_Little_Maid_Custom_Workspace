@@ -119,7 +119,7 @@ public final class WirelessRedstoneGameTests {
         helper.assertTrue(
                 saved.equals(WorkspaceAccess.state(loaded)),
                 "Maid round-trip lost its condition or identities");
-        var payload = new CompassEditPayload(0, p, null, "", p.schedule());
+        var payload = new CompassEditPayload(0, p, null, "", p.schedules());
         var buffer = Unpooled.buffer();
         try {
             CompassEditPayload.STREAM_CODEC.encode(buffer, payload);
@@ -156,6 +156,124 @@ public final class WirelessRedstoneGameTests {
             maid.discard();
         }
         helper.succeed();
+    }
+
+    private static void assertWorkDestination(GameTestHelper helper, EntityMaid maid, UUID node) {
+        helper.assertTrue(
+                node.equals(WorkspaceAccess.state(maid).workDestination()),
+                "Wrong scheduled destination: expected " + node);
+    }
+
+    @GameTest(batch = "event_schedule_clock", template = "test_empty", timeoutTicks = 100)
+    public static void eventClockObservesTimeJumpsOnlyWhileTicking(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var originalTimes = new java.util.HashMap<net.minecraft.server.level.ServerLevel, Long>();
+        server.getAllLevels().forEach(world -> originalTimes.put(world, world.getDayTime()));
+        var commands = server.getCommands();
+        var source = server.createCommandSourceStack().withSuppressedOutput();
+        var rotation = plan(helper, new DelayCondition(1));
+        var p =
+                rotation.withSchedules(
+                        new WorkspaceSchedules(
+                                rotation.schedule(),
+                                List.of(
+                                        new WorkScheduleEntry(n(0), new ClockTimeCondition(8 * 60)),
+                                        new WorkScheduleEntry(
+                                                n(1), new ClockTimeCondition(14 * 60)),
+                                        new WorkScheduleEntry(
+                                                n(0), new ClockTimeCondition(20 * 60))),
+                                WorkspaceSchedules.Mode.EVENTS));
+        EntityMaid restored = null;
+        var maid = maid(helper, p);
+        try {
+            commands.performPrefixedCommand(source, "time set 7999");
+            WorkspaceController.apply(maid, p);
+            assertWorkDestination(helper, maid, n(0));
+            commands.performPrefixedCommand(source, "time add 120");
+            WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+            assertWorkDestination(helper, maid, n(1));
+
+            var saved = maid.saveWithoutId(new CompoundTag());
+            maid.discard();
+            commands.performPrefixedCommand(source, "time add 31000");
+            restored = new EntityMaid(level);
+            restored.load(saved);
+            WorkspaceController.onMaidTick(new MaidTickEvent(restored));
+            assertWorkDestination(helper, restored, n(1));
+            helper.assertTrue(
+                    p.schedules().equals(WorkspaceAccess.state(restored).plan().schedules()),
+                    "The inactive rotation was lost on reload");
+
+            // Rewinding establishes a new baseline. A later forward jump can cross the edge.
+            commands.performPrefixedCommand(source, "time set 13000");
+            WorkspaceController.onMaidTick(new MaidTickEvent(restored));
+            assertWorkDestination(helper, restored, n(1));
+            commands.performPrefixedCommand(source, "time set 14200");
+            WorkspaceController.onMaidTick(new MaidTickEvent(restored));
+            assertWorkDestination(helper, restored, n(0));
+            commands.performPrefixedCommand(source, "time set 7999");
+            WorkspaceController.onMaidTick(new MaidTickEvent(restored));
+            assertWorkDestination(helper, restored, n(0));
+            commands.performPrefixedCommand(source, "time add 120");
+            WorkspaceController.onMaidTick(new MaidTickEvent(restored));
+            assertWorkDestination(helper, restored, n(1));
+            commands.performPrefixedCommand(source, "time add 35000");
+            WorkspaceController.onMaidTick(new MaidTickEvent(restored));
+            assertWorkDestination(helper, restored, n(0));
+
+            WorkspaceController.apply(
+                    restored,
+                    p.withSchedules(
+                            new WorkspaceSchedules(
+                                    p.schedule(),
+                                    p.schedules().events(),
+                                    WorkspaceSchedules.Mode.ROTATION)));
+            assertWorkDestination(helper, restored, n(0));
+            helper.assertTrue(
+                    WorkspaceAccess.state(restored)
+                            .plan()
+                            .schedules()
+                            .events()
+                            .equals(p.schedules().events()),
+                    "Applying rotation discarded the event table");
+        } finally {
+            originalTimes.forEach(net.minecraft.server.level.ServerLevel::setDayTime);
+            maid.discard();
+            if (restored != null) restored.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(batch = "rotation_clock_edge", template = "test_empty", timeoutTicks = 100)
+    public static void clockRotationWaitsForItsNextEdgeAfterArrival(GameTestHelper helper) {
+        var level = helper.getLevel();
+        long previousTime = level.getDayTime();
+        var maid = maid(helper, plan(helper, new ClockTimeCondition(14 * 60)));
+        try {
+            level.setDayTime(9000);
+            WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+            assertWorkDestination(helper, maid, n(0));
+            level.setDayTime(31_999);
+            WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+            assertWorkDestination(helper, maid, n(0));
+            level.setDayTime(32_160);
+            WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+            assertWorkDestination(helper, maid, n(1));
+        } finally {
+            level.setDayTime(previousTime);
+            maid.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(batch = "event_wireless_edges", template = "test_empty", timeoutTicks = 100)
+    public static void eventWirelessFiresOnEdgeEvenWhileTravelling(GameTestHelper helper) {
+        if (!CreateRedstoneCompat.available()) {
+            helper.succeed();
+            return;
+        }
+        Loaded.eventEdges(helper);
     }
 
     @GameTest(batch = "wireless_network", template = "test_empty", timeoutTicks = 100)
@@ -289,6 +407,81 @@ public final class WirelessRedstoneGameTests {
             } finally {
                 network.removeFromNetwork(nether, first);
                 network.removeFromNetwork(helper.getLevel(), second);
+            }
+            helper.succeed();
+        }
+
+        static void eventEdges(GameTestHelper helper) {
+            var link = signal(true);
+            var emitter = new Emitter(link);
+            var nether = helper.getLevel().getServer().getLevel(Level.NETHER);
+            var network = com.simibubi.create.Create.REDSTONE_LINK_NETWORK_HANDLER;
+            emitter.power = 15;
+            network.addToNetwork(nether, emitter);
+
+            var rotation = plan(helper, new DelayCondition(0));
+            var p =
+                    rotation.withSchedules(
+                            new WorkspaceSchedules(
+                                    rotation.schedule(),
+                                    List.of(
+                                            new WorkScheduleEntry(
+                                                    n(0), new ClockTimeCondition(14 * 60)),
+                                            new WorkScheduleEntry(n(1), link),
+                                            new WorkScheduleEntry(n(0), signal(false))),
+                                    WorkspaceSchedules.Mode.EVENTS));
+            var maid = maid(helper, p);
+            long previousTime = helper.getLevel().getDayTime();
+            try {
+                helper.setDayTime(7000);
+                WorkspaceController.apply(maid, p);
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                assertWorkDestination(helper, maid, n(0));
+
+                emitter.power = 0;
+                network.updateNetworkOf(nether, emitter);
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                emitter.power = 15;
+                network.updateNetworkOf(nether, emitter);
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                assertWorkDestination(helper, maid, n(1));
+                helper.assertTrue(
+                        WorkspaceAccess.state(maid).travelling(),
+                        "An event did not immediately switch the planned journey");
+
+                helper.setDayTime(8000);
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                assertWorkDestination(helper, maid, n(0));
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                assertWorkDestination(helper, maid, n(0));
+
+                emitter.power = 0;
+                network.updateNetworkOf(nether, emitter);
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                var saved = maid.saveWithoutId(new CompoundTag());
+                maid.discard();
+                emitter.power = 15;
+                network.updateNetworkOf(nether, emitter);
+                maid = new EntityMaid(helper.getLevel());
+                maid.load(saved);
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                assertWorkDestination(helper, maid, n(0));
+
+                emitter.power = 0;
+                network.updateNetworkOf(nether, emitter);
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                emitter.power = 15;
+                network.updateNetworkOf(nether, emitter);
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                assertWorkDestination(helper, maid, n(1));
+                emitter.power = 0;
+                network.updateNetworkOf(nether, emitter);
+                WorkspaceController.onMaidTick(new MaidTickEvent(maid));
+                assertWorkDestination(helper, maid, n(0));
+            } finally {
+                helper.getLevel().setDayTime(previousTime);
+                network.removeFromNetwork(nether, emitter);
+                maid.discard();
             }
             helper.succeed();
         }

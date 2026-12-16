@@ -401,7 +401,7 @@ public final class ScheduleAreaGameTests {
         CompassEditor.setMode(compass, owner, CompassEditor.RENAME_AREAS);
         int slot = owner.getInventory().selected;
         helper.assertTrue(
-                CompassEdits.save(owner, slot, original, n(0), "菜田", WorkSchedule.EMPTY),
+                CompassEdits.save(owner, slot, original, n(0), "菜田", WorkspaceSchedules.EMPTY),
                 "Valid name edit was rejected");
         var named = compass.get(WorkspaceComponents.PLAN.get());
         helper.assertTrue(
@@ -410,16 +410,16 @@ public final class ScheduleAreaGameTests {
                                 .equals(java.util.Set.copyOf(graph.edges())),
                 "Rename changed nodes or graph");
         helper.assertTrue(
-                !CompassEdits.save(owner, slot, original, n(0), "旧界面", WorkSchedule.EMPTY),
+                !CompassEdits.save(owner, slot, original, n(0), "旧界面", WorkspaceSchedules.EMPTY),
                 "Stale editor overwrote a newer draft");
         helper.assertTrue(
-                !CompassEdits.save(owner, slot + 1, named, n(0), "错物品", WorkSchedule.EMPTY),
+                !CompassEdits.save(owner, slot + 1, named, n(0), "错物品", WorkspaceSchedules.EMPTY),
                 "Editor saved to wrong inventory slot");
         CompassEditor.setMode(compass, owner, CompassEditor.SCHEDULE_OPTIONS);
         var invalid =
                 new WorkSchedule(List.of(new WorkScheduleEntry(n(1), new DelayCondition(5))), true);
         helper.assertTrue(
-                !CompassEdits.save(owner, slot, named, null, "", invalid),
+                !CompassEdits.save(owner, slot, named, null, "", new WorkspaceSchedules(invalid)),
                 "Timetable accepted an Idle destination");
         var schedule =
                 new WorkSchedule(
@@ -428,7 +428,7 @@ public final class ScheduleAreaGameTests {
                                 new WorkScheduleEntry(n(0), new DelayCondition(5))),
                         false);
         helper.assertTrue(
-                CompassEdits.save(owner, slot, named, null, "", schedule),
+                CompassEdits.save(owner, slot, named, null, "", new WorkspaceSchedules(schedule)),
                 "Valid timetable save failed");
         var edited = compass.get(WorkspaceComponents.PLAN.get());
         ItemStack restoredCompass =

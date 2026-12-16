@@ -18,7 +18,7 @@ public record CompassEditPayload(
         WorkspacePlan expected,
         UUID area,
         String name,
-        WorkSchedule schedule,
+        WorkspaceSchedules schedules,
         boolean groupName)
         implements CustomPacketPayload {
     public static final Type<CompassEditPayload> TYPE =
@@ -35,17 +35,21 @@ public record CompassEditPayload(
                     p -> Optional.ofNullable(p.area()),
                     ByteBufCodecs.stringUtf8(WorkspacePlan.MAX_NAME_LENGTH),
                     CompassEditPayload::name,
-                    ByteBufCodecs.fromCodec(WorkSchedule.CODEC),
-                    CompassEditPayload::schedule,
+                    ByteBufCodecs.fromCodec(WorkspaceSchedules.CODEC),
+                    CompassEditPayload::schedules,
                     ByteBufCodecs.BOOL,
                     CompassEditPayload::groupName,
-                    (slot, plan, area, name, schedule, groupName) ->
+                    (slot, plan, area, name, schedules, groupName) ->
                             new CompassEditPayload(
-                                    slot, plan, area.orElse(null), name, schedule, groupName));
+                                    slot, plan, area.orElse(null), name, schedules, groupName));
 
     public CompassEditPayload(
-            int slot, WorkspacePlan expected, UUID area, String name, WorkSchedule schedule) {
-        this(slot, expected, area, name, schedule, false);
+            int slot,
+            WorkspacePlan expected,
+            UUID area,
+            String name,
+            WorkspaceSchedules schedules) {
+        this(slot, expected, area, name, schedules, false);
     }
 
     @Override
@@ -62,7 +66,7 @@ public record CompassEditPayload(
                                 p.expected,
                                 p.area,
                                 p.name,
-                                p.schedule,
+                                p.schedules,
                                 p.groupName));
     }
 }

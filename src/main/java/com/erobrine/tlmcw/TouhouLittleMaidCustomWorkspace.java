@@ -38,7 +38,7 @@ public final class TouhouLittleMaidCustomWorkspace {
     }
 
     private void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("9")
+        event.registrar("10")
                 .playToServer(
                         CompassActionPayload.TYPE,
                         CompassActionPayload.STREAM_CODEC,

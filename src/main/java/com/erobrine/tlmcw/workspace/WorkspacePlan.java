@@ -13,7 +13,7 @@ public record WorkspacePlan(
         UUID planId,
         List<WorkspaceNode> nodeList,
         RouteGraph graph,
-        WorkSchedule schedule,
+        WorkspaceSchedules schedules,
         Dynamic<?> unreadableData) {
     public static final int MAX_NAME_LENGTH = 64;
     static final Codec<WorkspacePlan> BODY_CODEC =
@@ -31,10 +31,10 @@ public record WorkspacePlan(
                                                     .listOf(0, RouteGraph.MAX_EDGES)
                                                     .optionalFieldOf("edges", List.of())
                                                     .forGetter(p -> p.graph().edges()),
-                                            WorkSchedule.CODEC
+                                            WorkspaceSchedules.CODEC
                                                     .optionalFieldOf(
-                                                            "work_schedule", WorkSchedule.EMPTY)
-                                                    .forGetter(WorkspacePlan::schedule))
+                                                            "schedules", WorkspaceSchedules.EMPTY)
+                                                    .forGetter(WorkspacePlan::schedules))
                                     .apply(
                                             i,
                                             (id, nodes, edges, schedule) ->
@@ -61,20 +61,28 @@ public record WorkspacePlan(
         if (graph.edges().stream().anyMatch(e -> !ids.contains(e.a()) || !ids.contains(e.b())))
             throw new IllegalArgumentException("Dangling edge");
         final var checkedNodes = nodeList;
-        if (schedule.entries().stream()
-                .anyMatch(
-                        e ->
-                                checkedNodes.stream()
-                                        .noneMatch(
-                                                n ->
-                                                        n.id().equals(e.destination())
-                                                                && n.type() == AreaType.WORK)))
+        if (!schedules.destinationsMatch(
+                id ->
+                        checkedNodes.stream()
+                                .anyMatch(
+                                        node ->
+                                                node.id().equals(id)
+                                                        && node.type() == AreaType.WORK)))
             throw new IllegalArgumentException("Invalid schedule destination");
     }
 
     public WorkspacePlan(
             UUID id, List<WorkspaceNode> nodes, RouteGraph graph, WorkSchedule schedule) {
-        this(id, nodes, graph, schedule, null);
+        this(id, nodes, graph, new WorkspaceSchedules(schedule));
+    }
+
+    private WorkspacePlan(
+            UUID id, List<WorkspaceNode> nodes, RouteGraph graph, WorkspaceSchedules schedules) {
+        this(id, nodes, graph, schedules, null);
+    }
+
+    public WorkSchedule schedule() {
+        return schedules.rotation();
     }
 
     public WorkspacePlan(ResourceLocation dim, List<WorkArea> areas) {
@@ -87,7 +95,7 @@ public record WorkspacePlan(
 
     static WorkspacePlan unreadable(Dynamic<?> raw) {
         return new WorkspacePlan(
-                new UUID(0, 0), List.of(), RouteGraph.EMPTY, WorkSchedule.EMPTY, raw);
+                new UUID(0, 0), List.of(), RouteGraph.EMPTY, WorkspaceSchedules.EMPTY, raw);
     }
 
     public boolean readable() {
@@ -144,7 +152,7 @@ public record WorkspacePlan(
                         .map(n -> n.id().equals(area) ? n.withWorkGroup(group) : n)
                         .toList(),
                 graph,
-                schedule);
+                schedules);
     }
 
     public List<WorkArea> areas() {
@@ -187,7 +195,7 @@ public record WorkspacePlan(
                 planId,
                 nodeList.stream().map(n -> n.id().equals(id) ? n.withName(value) : n).toList(),
                 graph,
-                schedule);
+                schedules);
     }
 
     public WorkspacePlan withType(UUID id, AreaType type) {
@@ -197,21 +205,27 @@ public record WorkspacePlan(
                 planId,
                 nodeList.stream().map(n -> n.id().equals(id) ? n.withType(type) : n).toList(),
                 graph,
-                type == AreaType.WORK ? schedule : schedule.removeDestination(id));
+                type == AreaType.WORK
+                        ? schedules
+                        : schedules.retainDestinations(dest -> !dest.equals(id)));
     }
 
     public WorkspacePlan withSchedule(WorkSchedule value) {
+        return withSchedules(new WorkspaceSchedules(value, schedules.events(), schedules.mode()));
+    }
+
+    public WorkspacePlan withSchedules(WorkspaceSchedules value) {
         return new WorkspacePlan(planId, nodeList, graph, value);
     }
 
     public WorkspacePlan withGraph(RouteGraph value) {
-        return new WorkspacePlan(planId, nodeList, value, schedule);
+        return new WorkspacePlan(planId, nodeList, value, schedules);
     }
 
     public WorkspacePlan addNode(WorkspaceNode node) {
         var nodes = new ArrayList<>(nodeList);
         nodes.add(node);
-        return new WorkspacePlan(planId, nodes, graph, schedule);
+        return new WorkspacePlan(planId, nodes, graph, schedules);
     }
 
     public WorkspacePlan addArea(ResourceLocation dim, WorkArea area) {
@@ -236,11 +250,7 @@ public record WorkspacePlan(
                         graph.edges().stream()
                                 .filter(e -> ids.contains(e.a()) && ids.contains(e.b()))
                                 .toList()),
-                new WorkSchedule(
-                        schedule.entries().stream()
-                                .filter(e -> ids.contains(e.destination()))
-                                .toList(),
-                        schedule.cyclic()));
+                schedules.retainDestinations(ids::contains));
     }
 
     public WorkspacePlan removeNode(UUID id, boolean removeArea) {

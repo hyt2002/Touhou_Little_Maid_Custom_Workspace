@@ -14,14 +14,16 @@ import java.util.UUID;
 final class ScheduleDestinationScreen extends PaperScreen {
     private final WorkScheduleScreen parent;
     private final int entry;
+    private final boolean editingAction;
     private UUID selected;
     private int scroll;
     private String query = "";
 
     ScheduleDestinationScreen(WorkScheduleScreen parent, int entry, UUID selected) {
-        super(tr("destination_editor"));
+        super(tr(parent.editingEvents() ? "event_action_editor" : "destination_editor"));
         this.parent = parent;
         this.entry = entry;
+        editingAction = parent.editingEvents();
         this.selected = selected;
     }
 
@@ -37,7 +39,7 @@ final class ScheduleDestinationScreen extends PaperScreen {
     }
 
     private int listTop() {
-        return top + 82;
+        return top + (editingAction ? 105 : 82);
     }
 
     private int listBottom() {
@@ -56,7 +58,7 @@ final class ScheduleDestinationScreen extends PaperScreen {
                         new EditBox(
                                 font,
                                 left + 22,
-                                top + 53,
+                                listTop() - 29,
                                 panelWidth - 44,
                                 20,
                                 tr("search_areas")));
@@ -73,7 +75,7 @@ final class ScheduleDestinationScreen extends PaperScreen {
                 left + panelWidth - 44,
                 top + panelHeight - 34,
                 "✔",
-                "save_destination",
+                editingAction ? "event_action_save" : "save_destination",
                 () -> {
                     parent.changeDestination(entry, selected);
                     onClose();
@@ -83,7 +85,13 @@ final class ScheduleDestinationScreen extends PaperScreen {
 
     @Override
     protected void renderContents(GuiGraphics g, int mx, int my, float partialTick) {
-        g.drawString(font, tr("destination_work_only"), left + 22, top + 37, MUTED, false);
+        if (editingAction) {
+            g.drawString(font, tr("event_action_type"), left + 22, top + 36, MUTED, false);
+            frame(g, left + 22, top + 47, panelWidth - 44, 21, 0xFFF1E1BD);
+            g.drawString(font, tr("event_action_work"), left + 30, top + 54, INK, false);
+        } else {
+            g.drawString(font, tr("destination_work_only"), left + 22, top + 37, MUTED, false);
+        }
         g.enableScissor(left + 20, listTop(), left + panelWidth - 20, listBottom());
         var choices = choices();
         for (int i = 0; i < choices.size(); i++) {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.0
+
+### What's Changed
+
+- Add a time-of-day condition to the rotation table using the 24-hour in-game clock. The rotation checks this condition while the maid is working and her interface is closed.
+- Add an event table. A daily time or a wireless redstone transition to powered or unpowered can send a maid to a work area.
+- Keep the rotation and event tables together on the Smart Compass and choose which one is active. Both tables carry over when applying the compass or reading a maid's configuration.
+- Migrate compass and maid configurations to V4. Existing work schedules stay active as rotation tables.
+
 ## 2.1.1
 
 ### What's Changed
